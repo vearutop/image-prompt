@@ -13,14 +13,14 @@ import (
 // ImagePrompter can ask LLM about an image.
 type ImagePrompter struct {
 	BaseURL   string            // default "http://localhost:11434/api/generate".
-	Model     string            // default "llava:7b".
+	Model     string            // default "moondream".
 	Transport http.RoundTripper // default http.DefaultTransport.
 }
 
 // ModelName returns the name of LLM.
 func (ip *ImagePrompter) ModelName() string {
 	if ip.Model == "" {
-		return "llava:7b"
+		return "moondream"
 	}
 
 	return ip.Model

@@ -52,8 +52,8 @@ func run() (err error) { //nolint:cyclop,funlen
 		geminiKey string
 	)
 
-	flag.StringVar(&prompt, "prompt", "Generate a detailed caption for this image, don't name the places or items unless you're sure.", "prompt")
-	flag.StringVar(&model, "model", "", "model name")
+	flag.StringVar(&prompt, "prompt", "Describe this image.", "prompt")
+	flag.StringVar(&model, "model", "", "local ollama model name")
 	flag.StringVar(&cfWorker, "cf", "", "CloudFlare worker URL (example https://MY_AUTH_KEY@llava.xxxxxx.workers.dev/)")
 	flag.StringVar(&openaiKey, "openai", "", "OpenAI API KEY")
 	flag.StringVar(&geminiKey, "gemini", "", "Gemini API KEY")
