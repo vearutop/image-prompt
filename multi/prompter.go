@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"math/rand/v2"
+	"slices"
 	"sync"
 	"time"
 
@@ -21,7 +22,8 @@ type ImagePrompter struct {
 	prompterExhaustedUntil smap[Provider, time.Time]
 	prompterSemaphore      smap[Provider, chan struct{}]
 
-	rng *rand.Rand
+	rngMu sync.Mutex // rand.Rand is not safe for concurrent use.
+	rng   *rand.Rand
 
 	cfgAccessor func() Config
 }
@@ -44,26 +46,35 @@ type prompter struct {
 	sem    chan struct{}
 }
 
+func (ip *ImagePrompter) intn(n int) int {
+	ip.rngMu.Lock()
+	defer ip.rngMu.Unlock()
+
+	return ip.rng.IntN(n)
+}
+
 func (ip *ImagePrompter) pp(cfg Config) (prompter, error) {
 	if len(cfg.Providers) == 0 || len(cfg.Prompts) == 0 {
 		return prompter{}, imageprompt.ErrEmptyConfig
 	}
+
+	cfg.Providers = slices.Clone(cfg.Providers) // Weights are adjusted below, don't mutate caller's config.
 
 	prompt := cfg.Prompts[0].Prompt
 	provider := Provider{}
 
 	sumWeight := 0
 	for _, pr := range cfg.Prompts {
-		sumWeight += pr.Weight
+		sumWeight += max(pr.Weight, 1) // Unset weight is 1.
 	}
 
-	r := ip.rng.IntN(sumWeight)
+	r := ip.intn(sumWeight)
 
 	sumWeight = 0
 	for _, pr := range cfg.Prompts {
-		sumWeight += pr.Weight
+		sumWeight += max(pr.Weight, 1)
 
-		if sumWeight >= r {
+		if sumWeight > r {
 			prompt = pr.Prompt
 
 			break
@@ -75,25 +86,37 @@ func (ip *ImagePrompter) pp(cfg Config) (prompter, error) {
 
 	for i, pr := range cfg.Providers {
 		exhausted, _ := ip.prompterExhaustedUntil.Load(pr.Provider)
+		active := true
 		if !exhausted.IsZero() {
 			if exhausted.Before(time.Now()) {
 				ip.prompterExhaustedUntil.Store(pr.Provider, time.Time{})
 			} else {
+				active = false
 				pr.Weight = 0
 				cfg.Providers[i] = pr
 				exhaustedFound = true
 			}
 		}
 
+		if pr.Weight == 0 && active {
+			pr.Weight = 1 // Unset weight is 1.
+		}
+
+		cfg.Providers[i] = pr
 		sumWeight += pr.Weight
 	}
 
-	r = ip.rng.IntN(sumWeight)
+	if sumWeight == 0 { // All providers are exhausted.
+		return prompter{}, imageprompt.ErrResourceExhausted
+	}
 
+	r = ip.intn(sumWeight)
+
+	sumWeight = 0
 	for _, pr := range cfg.Providers {
 		sumWeight += pr.Weight
 
-		if sumWeight >= r {
+		if sumWeight > r {
 			provider = pr.Provider
 
 			break
